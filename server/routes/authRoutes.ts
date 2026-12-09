@@ -129,19 +129,35 @@ authRouter.post('/auth/login', async (req, res) => {
   }
 });
 
-authRouter.post('/auth/demo-role', async (req, res) => {
+const DEMO_ACCOUNT_IDS = new Map([
+  ['buyer', 'buyer-1'],
+  ['seller', 'seller-1'],
+  ['both', 'both-1'],
+]);
+
+authRouter.get('/auth/options', (_req, res) => {
+  res.json({ allowDemoAuth: ENV.allowDemoAuth });
+});
+
+authRouter.post('/auth/demo-role', optionalAuth, async (req: AuthenticatedRequest, res) => {
   if (!ENV.allowDemoAuth) {
     res.status(403).json({ message: 'Demo quick sign-in is disabled in this environment.' });
     return;
   }
-  const requestedRole = String(req.body?.role || 'buyer') as UserRole;
-  const users = await store.listUsers();
-  const matched =
-    users.find((u) => u.role === requestedRole && u.status === 'verified') ||
-    users.find((u) => u.role === requestedRole) ||
-    users[0];
+  if (req.authUser) {
+    res.status(409).json({ message: 'Sign out before opening a different demo account.' });
+    return;
+  }
 
-  if (!matched) {
+  const requestedRole = String(req.body?.role || 'buyer');
+  const demoId = DEMO_ACCOUNT_IDS.get(requestedRole);
+  if (!demoId) {
+    res.status(400).json({ message: 'Choose Buyer, Seller, or Buyer + Seller for demo access.' });
+    return;
+  }
+
+  const matched = await store.findUserById(demoId);
+  if (!matched || matched.role !== requestedRole || matched.status === 'suspended') {
     res.status(404).json({ message: 'Demo profile not available.' });
     return;
   }
@@ -228,13 +244,9 @@ authRouter.put('/users/profile', requireAuth, async (req: AuthenticatedRequest, 
     return;
   }
 
-  // Allow non-staff users to switch their workspace mode between buyer / seller / both
-  if (
-    !isStaffRole(currentAccount.role) &&
-    typeof req.body?.role === 'string' &&
-    ['buyer', 'seller', 'both'].includes(req.body.role)
-  ) {
-    allowedUpdates.role = req.body.role;
+  if (Object.hasOwn(req.body || {}, 'role') && req.body.role !== currentAccount.role) {
+    res.status(403).json({ message: 'Account roles can only be changed by an authorized administrator.' });
+    return;
   }
 
   const updated = await store.updateUser(req.authUser.sub, allowedUpdates);

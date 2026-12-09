@@ -1,297 +1,143 @@
-import React, { useState } from 'react';
-import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { AlertCircle, ArrowRight, ShieldCheck } from 'lucide-react';
-import { useAuth } from '../../context/AuthContext';
-import { UserRole } from '../../types';
-import { DemoBanner } from '../../components/common/DemoBanner';
+import React, { useEffect, useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
+import { AlertCircle, ArrowRight } from 'lucide-react';
 import { BrandLogo } from '../../components/common/BrandLogo';
-import { getDashboardPath } from '../../utils/rbac';
+import { useAuth } from '../../context/AuthContext';
+import { authService } from '../../services/authService';
+import { getDashboardPath, ROLE_LABELS } from '../../utils/rbac';
 
-const ROLE_EMAIL_MAP: Record<UserRole, string> = {
-  buyer: 'buyer@globaleauctions.in',
-  seller: 'seller@globaleauctions.in',
-  both: 'both@globaleauctions.in',
-  admin: 'admin@globaleauctions.in',
-  catalogue_manager: 'catalogue@globaleauctions.in',
-  auction_manager: 'auction@globaleauctions.in',
-  accounts_manager: 'accounts@globaleauctions.in',
-  support_staff: 'support@globaleauctions.in',
-};
+const DEMO_PORTALS = [
+  { role: 'buyer', label: 'Buyer demo' },
+  { role: 'seller', label: 'Seller demo' },
+  { role: 'both', label: 'Buyer + Seller demo' },
+] as const;
 
 export const LoginPage: React.FC = () => {
-  const { login, switchDemoRole } = useAuth();
+  const { user, isLoading, login, logout, switchDemoRole } = useAuth();
   const navigate = useNavigate();
-  const location = useLocation();
-  const from = (location.state as { from?: string } | null)?.from;
-
-  const [email, setEmail] = useState('buyer@globaleauctions.in');
-  const [password, setPassword] = useState('Global@2026');
-  const [role, setRole] = useState<UserRole>('buyer');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
   const [error, setError] = useState('');
-  const [loading, setLoading] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [showDemo, setShowDemo] = useState(false);
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  useEffect(() => {
+    let active = true;
+    authService.getSignInOptions().then((options) => {
+      if (active) setShowDemo(options.allowDemoAuth);
+    }).catch(() => {});
+    return () => { active = false; };
+  }, []);
+
+  const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
     setError('');
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-      setError('Enter a valid email address.');
-      return;
-    }
-    if (password.length < 6) {
-      setError('Password must be at least 6 characters.');
-      return;
-    }
-
-    setLoading(true);
+    setBusy(true);
     try {
-      const loggedUser = await login({ email, password, role });
-      navigate(from || getDashboardPath(loggedUser.role), { replace: true });
-    } catch (err) {
-      setError(
-        (err as { message?: string }).message || 'Invalid email or password.'
-      );
+      const account = await login({ email: email.trim(), password });
+      navigate(getDashboardPath(account.role), { replace: true });
+    } catch (error) {
+      setError((error as { message?: string }).message || 'Unable to sign in.');
     } finally {
-      setLoading(false);
+      setBusy(false);
     }
   };
 
-  const handleQuickDemo = async (demoRole: UserRole) => {
+  const handleDemo = async (role: (typeof DEMO_PORTALS)[number]['role']) => {
     setError('');
-    setLoading(true);
+    setBusy(true);
     try {
-      const loggedUser = await switchDemoRole(demoRole);
-      navigate(from || getDashboardPath(loggedUser.role), { replace: true });
-    } catch (err) {
-      setError(
-        (err as { message?: string }).message || 'Unable to sign in with the evaluation account.'
-      );
+      const account = await switchDemoRole(role);
+      navigate(getDashboardPath(account.role), { replace: true });
+    } catch (error) {
+      setError((error as { message?: string }).message || 'Unable to open the demo portal.');
     } finally {
-      setLoading(false);
+      setBusy(false);
     }
   };
+
+  const handleSignOut = async () => {
+    setBusy(true);
+    setError('');
+    setEmail('');
+    setPassword('');
+    try {
+      await logout();
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const primaryButton = 'inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-lg bg-[#2457C5] px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-[#1D46A3] disabled:opacity-60';
+  const input = 'mt-1.5 min-h-11 w-full rounded-lg border border-[#CED7E2] bg-white px-3 py-2 text-sm text-[#172B43] focus:border-[#2457C5] focus:outline-none focus:ring-2 focus:ring-[#2457C5]/20';
 
   return (
-    <div className="min-h-[calc(100vh-4rem)] bg-[#F5F7FA] py-12">
-      <div className="mx-auto max-w-5xl px-4 sm:px-6 lg:px-8">
-        <DemoBanner className="mb-8 rounded-lg" />
+    <div className="min-h-[calc(100vh-4rem)] bg-[#F5F7FA] px-4 py-10 sm:py-16">
+      <section aria-labelledby="sign-in-title" className="mx-auto max-w-md rounded-xl border border-[#E5EAF0] bg-white p-6 shadow-sm sm:p-8">
+        <div className="mb-6 border-b border-[#E5EAF0] pb-5">
+          <BrandLogo variant="light" />
+        </div>
+        <h1 id="sign-in-title" className="font-display text-2xl font-bold text-[#10243A]">
+          {user ? 'Your account' : 'Sign in'}
+        </h1>
 
-        <div className="grid grid-cols-1 gap-8 lg:grid-cols-12">
-          {/* Login Form */}
-          <div className="rounded-lg border border-[#E5EAF0] bg-white p-6 shadow-sm sm:p-8 lg:col-span-7">
-            <div className="mb-4 flex flex-wrap items-center justify-between gap-2 border-b border-[#E5EAF0] pb-4">
-              <BrandLogo variant="light" showTagline />
-              <span className="rounded border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-800">
-                100% Free Marketplace Access
-              </span>
+        {error && (
+          <div role="alert" className="mt-4 flex items-start gap-2 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">
+            <AlertCircle aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0" />
+            <span>{error}</span>
+          </div>
+        )}
+
+        {isLoading ? (
+          <p role="status" className="mt-4 text-sm text-[#526176]">Checking your session…</p>
+        ) : user ? (
+          <div className="mt-5 space-y-4">
+            <div className="rounded-lg bg-[#F5F7FA] p-4 text-sm">
+              <p className="font-semibold text-[#172B43]">{ROLE_LABELS[user.role]}</p>
+              <p className="mt-1 break-all text-[#526176]">{user.email}</p>
             </div>
-            <h1 className="font-display text-2xl font-extrabold text-[#10243A]">
-              Sign In to GLOBAL E-MARKETPLACE
-            </h1>
-            <p className="mt-1.5 text-sm text-[#667085]">
-              Access your free Industrial Buy &amp; Sell Marketplace account or Official E-Auctions portal.
-            </p>
-
-            {error && (
-              <div className="mt-4 flex items-center gap-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2.5 text-xs text-red-800">
-                <AlertCircle className="h-4 w-4 shrink-0" />
-                <span>{error}</span>
-              </div>
-            )}
-
-            <form onSubmit={handleSubmit} className="mt-6 space-y-4">
+            <Link to={getDashboardPath(user.role)} className={primaryButton}>
+              Open my portal <ArrowRight aria-hidden="true" className="h-4 w-4" />
+            </Link>
+            <button type="button" onClick={handleSignOut} disabled={busy} className="min-h-11 w-full rounded-lg border border-[#CED7E2] px-4 text-sm font-semibold text-[#172B43] hover:bg-[#F5F7FA] disabled:opacity-60">
+              {busy ? 'Signing out…' : 'Sign out to switch accounts'}
+            </button>
+          </div>
+        ) : (
+          <>
+            <form onSubmit={handleSubmit} className="mt-5 space-y-4">
               <div>
-                <label className="block text-xs font-semibold text-[#172B43]">
-                  Portal Role
-                </label>
-                <div className="mt-1.5 grid grid-cols-2 gap-2 sm:grid-cols-4">
-                  {(
-                    [
-                      { id: 'buyer', label: 'Buyer' },
-                      { id: 'seller', label: 'Seller' },
-                      { id: 'both', label: 'Buyer + Seller' },
-                      { id: 'admin', label: 'Admin' },
-                    ] as { id: UserRole; label: string }[]
-                  ).map((r) => (
-                    <button
-                      key={r.id}
-                      type="button"
-                      onClick={() => {
-                        setRole(r.id);
-                        setEmail(ROLE_EMAIL_MAP[r.id]);
-                      }}
-                      className={`rounded-lg border px-3 py-2 text-xs font-semibold transition-colors whitespace-nowrap ${
-                        role === r.id
-                          ? 'border-[#10243A] bg-[#10243A] text-white'
-                          : 'border-[#E5EAF0] bg-[#F5F7FA] text-[#172B43] hover:bg-white'
-                      }`}
-                    >
-                      {r.label}
-                    </button>
-                  ))}
-                </div>
-                <div className="mt-2 grid grid-cols-2 gap-1.5 sm:grid-cols-4">
-                  {(
-                    [
-                      { id: 'catalogue_manager', label: 'Catalogue Mgr' },
-                      { id: 'auction_manager', label: 'Auction Mgr' },
-                      { id: 'accounts_manager', label: 'Accounts Mgr' },
-                      { id: 'support_staff', label: 'Support Staff' },
-                    ] as { id: UserRole; label: string }[]
-                  ).map((r) => (
-                    <button
-                      key={r.id}
-                      type="button"
-                      onClick={() => {
-                        setRole(r.id);
-                        setEmail(ROLE_EMAIL_MAP[r.id]);
-                      }}
-                      className={`rounded-md border px-2 py-1.5 text-[11px] font-semibold transition-colors whitespace-nowrap ${
-                        role === r.id
-                          ? 'border-[#2457C5] bg-[#2457C5] text-white'
-                          : 'border-[#E5EAF0] bg-white text-[#667085] hover:border-[#2457C5]/50 hover:text-[#10243A]'
-                      }`}
-                    >
-                      {r.label}
-                    </button>
-                  ))}
-                </div>
+                <label htmlFor="login-email" className="text-sm font-semibold text-[#172B43]">Email address</label>
+                <input id="login-email" name="email" type="email" autoComplete="username" required value={email} onChange={(event) => setEmail(event.target.value)} className={input} />
               </div>
-
               <div>
-                <label
-                  htmlFor="login-email"
-                  className="block text-xs font-semibold text-[#172B43]"
-                >
-                  Email Address
-                </label>
-                <input
-                  id="login-email"
-                  type="email"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  className="mt-1.5 h-10 w-full rounded-lg border border-[#E5EAF0] bg-[#F5F7FA] px-3 text-sm text-[#172B43] focus:border-[#2457C5] focus:bg-white focus:outline-none"
-                />
+                <label htmlFor="login-password" className="text-sm font-semibold text-[#172B43]">Password</label>
+                <input id="login-password" name="password" type="password" autoComplete="current-password" required value={password} onChange={(event) => setPassword(event.target.value)} className={input} />
               </div>
-
-              <div>
-                <label
-                  htmlFor="login-password"
-                  className="block text-xs font-semibold text-[#172B43]"
-                >
-                  Password
-                </label>
-                <input
-                  id="login-password"
-                  type="password"
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  className="mt-1.5 h-10 w-full rounded-lg border border-[#E5EAF0] bg-[#F5F7FA] px-3 text-sm text-[#172B43] focus:border-[#2457C5] focus:bg-white focus:outline-none"
-                />
-              </div>
-
-              <button
-                type="submit"
-                disabled={loading}
-                className="flex h-11 w-full items-center justify-center gap-2 rounded-lg bg-[#2457C5] text-sm font-semibold text-white transition-colors hover:bg-[#1D46A3] disabled:opacity-60"
-              >
-                <span>{loading ? 'Signing in...' : 'Sign In'}</span>
-                <ArrowRight className="h-4 w-4" />
+              <button type="submit" disabled={busy} className={primaryButton}>
+                {busy ? 'Signing in…' : 'Sign in'} <ArrowRight aria-hidden="true" className="h-4 w-4" />
               </button>
             </form>
-
-            <p className="mt-6 text-center text-sm text-[#667085]">
-              New buyer or industrial seller?{' '}
-              <Link to="/register" className="font-semibold text-[#2457C5] hover:underline">
-                Register Free Account (₹0)
-              </Link>
-            </p>
-          </div>
-
-          {/* Instant Portal Access */}
-          <div className="rounded-xl border border-[#10243A] bg-[#10243A] p-6 text-white shadow-sm sm:p-8 lg:col-span-5">
-            <div className="flex items-center gap-2 text-xs font-semibold text-[#F29D38]">
-              <ShieldCheck className="h-4 w-4" />
-              <span>Quick Evaluation Portals</span>
-            </div>
-            <h2 className="mt-2 font-display text-lg font-bold">
-              One-Click Role Workspace Access
-            </h2>
-            <p className="mt-1.5 text-xs leading-relaxed text-[#9FB0C4]">
-              Test Buyer inquiries, Free Ad posting in Seller Portal, or Admin Catalogue Reader &amp; Contact settings.
+            <p className="mt-5 text-sm text-[#526176]">
+              New to the marketplace?{' '}
+              <Link to="/register" className="font-semibold text-[#2457C5] hover:underline">Create an account</Link>
             </p>
 
-            <div className="mt-5 space-y-2.5">
-              {[
-                {
-                  role: 'buyer' as UserRole,
-                  title: 'Buyer Portal',
-                  org: 'Apex Auto Forgings Ltd. (Pune)',
-                  email: 'buyer@globaleauctions.in',
-                },
-                {
-                  role: 'seller' as UserRole,
-                  title: 'Seller Portal (Post Free Ads)',
-                  org: 'Bharat Precision Components Pvt. Ltd.',
-                  email: 'seller@globaleauctions.in',
-                },
-                {
-                  role: 'both' as UserRole,
-                  title: 'Buyer + Seller Portal (Dual Trade)',
-                  org: 'Deccan Alloy & Engineering Traders Pvt. Ltd.',
-                  email: 'both@globaleauctions.in',
-                },
-                {
-                  role: 'admin' as UserRole,
-                  title: 'Admin Operations & Ecosystem Hub',
-                  org: 'GLOBAL E-AUCTION PRIVATE LIMITED',
-                  email: 'admin@globaleauctions.in',
-                },
-              ].map((item) => (
-                <button
-                  key={item.role}
-                  type="button"
-                  disabled={loading}
-                  onClick={() => handleQuickDemo(item.role)}
-                  className="flex w-full items-center justify-between rounded-lg border border-white/15 bg-[#17324F] p-3.5 text-left transition-colors hover:border-[#F29D38] hover:bg-[#1C3D61] disabled:opacity-60"
-                >
-                  <div>
-                    <p className="text-sm font-semibold text-white">{item.title}</p>
-                    <p className="mt-0.5 text-xs text-slate-300">{item.org}</p>
-                    <p className="mt-0.5 font-mono text-[11px] text-[#9FB0C4]">
-                      {item.email}
-                    </p>
-                  </div>
-                  <ArrowRight className="h-4 w-4 shrink-0 text-[#F29D38]" />
-                </button>
-              ))}
-
-              <div className="pt-2">
-                <p className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-[#9FB0C4]">
-                  Departmental Staff Consoles
-                </p>
-                <div className="grid grid-cols-2 gap-2">
-                  {[
-                    { role: 'catalogue_manager' as UserRole, label: 'Catalogue Manager' },
-                    { role: 'auction_manager' as UserRole, label: 'Auction Manager' },
-                    { role: 'accounts_manager' as UserRole, label: 'Accounts Manager' },
-                    { role: 'support_staff' as UserRole, label: 'Support Staff' },
-                  ].map((staff) => (
-                    <button
-                      key={staff.role}
-                      type="button"
-                      disabled={loading}
-                      onClick={() => handleQuickDemo(staff.role)}
-                      className="rounded-lg border border-white/15 bg-[#17324F]/80 px-3 py-2 text-left text-xs font-semibold text-white transition-colors hover:border-[#F29D38] hover:bg-[#1C3D61] disabled:opacity-60"
-                    >
-                      {staff.label}
+            {showDemo && (
+              <details className="mt-6 border-t border-[#E5EAF0] pt-4">
+                <summary className="cursor-pointer text-sm font-semibold text-[#172B43]">Try a demo account</summary>
+                <div className="mt-3 flex flex-wrap gap-2">
+                  {DEMO_PORTALS.map(({ role, label }) => (
+                    <button key={role} type="button" disabled={busy} onClick={() => handleDemo(role)} className="min-h-11 rounded-lg border border-[#CED7E2] px-3 text-sm font-medium text-[#172B43] hover:bg-[#F5F7FA] disabled:opacity-60">
+                      {label}
                     </button>
                   ))}
                 </div>
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
+              </details>
+            )}
+          </>
+        )}
+      </section>
     </div>
   );
 };

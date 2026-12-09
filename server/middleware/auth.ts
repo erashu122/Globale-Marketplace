@@ -237,6 +237,14 @@ export function requireStaff(req: AuthenticatedRequest, res: Response, next: Nex
   next();
 }
 
+export function getStaffPermissions(user: Pick<User, 'role' | 'permissions'>): readonly string[] {
+  if (user.role === 'admin') return ALL_STAFF_PERMISSIONS;
+  if (!isStaffRole(user.role)) return [];
+  return Array.isArray(user.permissions) && user.permissions.length > 0
+    ? user.permissions
+    : ROLE_DEFAULT_PERMISSIONS[user.role] || [];
+}
+
 export function requirePermission(...requiredPermissions: StaffPermission[]) {
   return async (
     req: AuthenticatedRequest,
@@ -256,10 +264,7 @@ export function requirePermission(...requiredPermissions: StaffPermission[]) {
       res.status(403).json({ message: 'Staff account permission denied.' });
       return;
     }
-    const effective =
-      Array.isArray(dbUser.permissions) && dbUser.permissions.length > 0
-        ? dbUser.permissions
-        : ROLE_DEFAULT_PERMISSIONS[dbUser.role] || [];
+    const effective = getStaffPermissions(dbUser);
     const allowed = requiredPermissions.some((perm) => effective.includes(perm));
     if (!allowed) {
       res.status(403).json({

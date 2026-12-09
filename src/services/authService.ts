@@ -4,7 +4,6 @@ import { apiClient, setAccessToken } from './apiClient';
 export interface LoginPayload {
   email: string;
   password: string;
-  role?: UserRole;
 }
 
 export interface RegisterPayload {
@@ -41,6 +40,10 @@ export interface VerifiedSellerSummary {
 }
 
 export const authService = {
+  async getSignInOptions(): Promise<{ allowDemoAuth: boolean }> {
+    const { data } = await apiClient.get<{ allowDemoAuth: boolean }>('/auth/options');
+    return data;
+  },
   async login(payload: LoginPayload): Promise<AuthResponse> {
     const { data } = await apiClient.post<AuthResponse>('/auth/login', payload);
     setAccessToken(data.token);

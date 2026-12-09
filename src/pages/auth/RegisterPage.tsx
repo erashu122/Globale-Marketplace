@@ -4,6 +4,7 @@ import { AlertCircle, ArrowRight, CheckCircle2 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { DemoBanner } from '../../components/common/DemoBanner';
 import { BrandLogo } from '../../components/common/BrandLogo';
+import { getDashboardPath } from '../../utils/rbac';
 
 export const RegisterPage: React.FC = () => {
   const { register } = useAuth();
@@ -87,7 +88,7 @@ export const RegisterPage: React.FC = () => {
         state: form.state,
         password: form.password,
       });
-      navigate(`/dashboard/${created.role}`);
+      navigate(getDashboardPath(created.role), { replace: true });
     } catch (err) {
       setServerError(
         (err as { message?: string }).message || 'Unable to complete registration. Please retry.'

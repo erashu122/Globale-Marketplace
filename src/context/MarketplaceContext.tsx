@@ -1,4 +1,4 @@
-import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import {
   ActivityLog,
   AdCampaign,
@@ -44,9 +44,7 @@ import { INITIAL_AUCTIONS } from '../data/mockAuctions';
 import { INITIAL_LISTINGS } from '../data/mockListings';
 import { INDUSTRIAL_CATEGORIES } from '../data/categories';
 import {
-  INITIAL_EMD_RECORDS,
   INITIAL_NOTIFICATIONS,
-  INITIAL_TRANSACTIONS,
   INITIAL_USERS,
 } from '../data/mockUsers';
 import { useAuth } from './AuthContext';
@@ -519,8 +517,8 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
   const [auctions, setAuctions] = useState<AuctionLot[]>(INITIAL_AUCTIONS);
   const [categories, setCategories] = useState<Category[]>(INDUSTRIAL_CATEGORIES);
   const [users, setUsers] = useState<User[]>(INITIAL_USERS);
-  const [emdRecords, setEmdRecords] = useState<EmdRecord[]>(INITIAL_EMD_RECORDS);
-  const [transactions, setTransactions] = useState<TransactionRecord[]>(INITIAL_TRANSACTIONS);
+  const [emdRecords, setEmdRecords] = useState<EmdRecord[]>([]);
+  const [transactions, setTransactions] = useState<TransactionRecord[]>([]);
   const [notifications, setNotifications] = useState<NotificationItem[]>(INITIAL_NOTIFICATIONS);
   const [latestOutbidAlert, setLatestOutbidAlert] = useState<NotificationItem | null>(null);
   const [latestPriceAlert, setLatestPriceAlert] = useState<NotificationItem | null>(null);
@@ -670,9 +668,12 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
     }
   }, [user]);
 
+  const auctionRequest = useRef(0);
   const refreshAuctions = useCallback(async () => {
+    const requestId = ++auctionRequest.current;
     try {
       const bundle = await auctionService.listBundle();
+      if (requestId !== auctionRequest.current) return;
       setAuctions(bundle.auctions);
       setEmdRecords(bundle.emdRecords);
       setTransactions(bundle.transactions);
@@ -680,6 +681,14 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
       // Non-fatal
     }
   }, []);
+
+  const viewerId = user?.id;
+  const viewerRole = user?.role;
+  useEffect(() => {
+    setEmdRecords([]);
+    setTransactions([]);
+    void refreshAuctions();
+  }, [viewerId, viewerRole, refreshAuctions]);
 
   const refreshCatalogues = useCallback(async () => {
     if (!hasPermission(user, 'manage_catalogues', 'manage_auctions')) return;
@@ -795,7 +804,6 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
   // Initial load from Express/MongoDB backend
   useEffect(() => {
     refreshListings();
-    refreshAuctions();
 
     adminService
       .getSettings()
@@ -833,7 +841,7 @@ export const MarketplaceProvider: React.FC<{ children: React.ReactNode }> = ({ c
         if (Array.isArray(cats) && cats.length > 0) setCategories(cats);
       })
       .catch(() => {});
-  }, [refreshListings, refreshAuctions]);
+  }, [refreshListings]);
 
   const refreshAdminReportsAndTrash = useCallback(async () => {
     if (!hasPermission(user, 'moderate_listings', 'manage_auctions', 'manage_catalogues')) return;

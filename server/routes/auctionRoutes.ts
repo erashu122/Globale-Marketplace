@@ -1,7 +1,9 @@
 import express from 'express';
 import {
   type AuthenticatedRequest,
+  getStaffPermissions,
   isStaffRole,
+  optionalAuth,
   requireAuth,
   requirePermission,
 } from '../middleware/auth.ts';
@@ -19,27 +21,51 @@ const OFFICIAL_FORMATS = new Set<AuctionFormat>([
   'E-Property / SARFAESI',
 ]);
 
-auctionRouter.get('/auctions', async (_req, res) => {
-  const [rawAuctions, catalogues, emdRecords, transactions] = await Promise.all([
+function effectiveStatus(lot: AuctionLot, now: number): AuctionStatus {
+  if ((lot.status === 'live' || lot.status === 'upcoming') && Date.parse(lot.closingDate) <= now) {
+    return 'completed';
+  }
+  return lot.status;
+}
+
+auctionRouter.get('/auctions', optionalAuth, async (req: AuthenticatedRequest, res) => {
+  const [rawAuctions, catalogues, user] = await Promise.all([
     store.listAuctions(),
     store.listCatalogues(),
-    store.listEmdRecords(),
-    store.listTransactions(),
+    req.authUser ? store.findUserById(req.authUser.sub) : null,
   ]);
   const catalogueDocsMap = new Map(
     catalogues
       .filter((c) => !c.isDeleted)
       .map((c) => [c.id, c.supportingDocuments || []])
   );
-  const auctions = rawAuctions.map((lot) =>
-    lot.catalogueImportId && catalogueDocsMap.has(lot.catalogueImportId)
-      ? {
-          ...lot,
-          supportingDocuments: catalogueDocsMap.get(lot.catalogueImportId) || [],
-        }
-      : lot
+  const now = Date.now();
+  const viewer = user?.status !== 'suspended' ? user : null;
+  const permissions = viewer ? getStaffPermissions(viewer) : [];
+  const canReviewDrafts = permissions.includes('manage_auctions') || permissions.includes('manage_catalogues');
+  const visibleAuctions = rawAuctions.filter(
+    (lot) => lot.status !== 'pending_approval' || canReviewDrafts || lot.sellerId === viewer?.id
   );
-  res.json({ auctions, emdRecords, transactions });
+  const auctions = visibleAuctions.map((lot) => ({
+    ...lot,
+    status: effectiveStatus(lot, now),
+    ...(lot.catalogueImportId && catalogueDocsMap.has(lot.catalogueImportId)
+      ? { supportingDocuments: catalogueDocsMap.get(lot.catalogueImportId) }
+      : {}),
+  }));
+
+  const canViewAllEmd = permissions.includes('verify_emd') || permissions.includes('manage_accounts');
+  const canViewAllTransactions = permissions.includes('manage_accounts');
+  const [emdRecords, transactions] = viewer
+    ? await Promise.all([store.listEmdRecords(), store.listTransactions()])
+    : [[], []];
+
+  res.set('Cache-Control', 'private, no-store');
+  res.json({
+    auctions,
+    emdRecords: canViewAllEmd ? emdRecords : emdRecords.filter((record) => record.userId === viewer?.id),
+    transactions: canViewAllTransactions ? transactions : transactions.filter((record) => record.userId === viewer?.id),
+  });
 });
 
 auctionRouter.post('/auctions', requireAuth, async (req: AuthenticatedRequest, res) => {
@@ -240,7 +266,8 @@ auctionRouter.post('/auctions/:id/register', requireAuth, async (req: Authentica
     res.status(404).json({ message: 'Auction lot not found.' });
     return;
   }
-  if (lot.status === 'completed' || lot.status === 'pending_approval') {
+  const status = effectiveStatus(lot, Date.now());
+  if (status === 'completed' || status === 'pending_approval') {
     res.status(400).json({
       message: 'EMD registration is only open for upcoming or live official auctions.',
     });

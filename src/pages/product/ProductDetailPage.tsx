@@ -89,7 +89,7 @@ export const ProductDetailPage: React.FC = () => {
 
   const handleRegisterEmd = async () => {
     if (!isAuthenticated) {
-      navigate('/login', { state: { from: `/auction/${lot.id}` } });
+      navigate('/login');
       return;
     }
     setSubmittingAction(true);
@@ -101,7 +101,7 @@ export const ProductDetailPage: React.FC = () => {
   const handlePlaceBid = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!isAuthenticated) {
-      navigate('/login', { state: { from: `/auction/${lot.id}` } });
+      navigate('/login');
       return;
     }
     const numeric = Number(effectiveBidInput);
