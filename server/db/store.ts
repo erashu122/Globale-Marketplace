@@ -1,3 +1,4 @@
+import { randomBytes, randomUUID } from 'node:crypto';
 import fs from 'fs';
 import path from 'path';
 import mongoose from 'mongoose';
@@ -593,8 +594,8 @@ export function sanitizeUser(user: StoredUser | User): User {
   };
 }
 
-function buildInitialSeed(): LocalStoreState {
-  const defaultCreds = hashPassword('Global@2026');
+function buildInitialSeed(allowSampleLogin = true): LocalStoreState {
+  const defaultCreds = hashPassword(allowSampleLogin ? 'Global@2026' : randomBytes(32).toString('hex'));
   const now = Date.now();
   const users: StoredUser[] = INITIAL_USERS.map((u) => ({
     ...u,
@@ -1131,13 +1132,61 @@ function loadLocalStore(): LocalStoreState {
   return localState;
 }
 
-export async function initDatabase(): Promise<DbMode> {
+async function bootstrapHostedAdmin(adapter: PostgresStore<LocalStoreState>): Promise<void> {
+  const email = (process.env.ADMIN_BOOTSTRAP_EMAIL || '').trim().toLowerCase();
+  const password = process.env.ADMIN_BOOTSTRAP_PASSWORD || '';
+  if (!email && !password) return;
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || password.length < 16) {
+    throw new Error('Set a valid bootstrap Admin email and a password of at least 16 characters.');
+  }
+
+  await adapter.run(async () => {
+    const users = adapter.state.users;
+    const existing = users.find((user) => user.email.toLowerCase() === email);
+    if (existing) {
+      if (existing.role !== 'admin') throw new Error('Bootstrap email belongs to a non-Admin account.');
+      return;
+    }
+    const { hash, salt } = hashPassword(password);
+    users.push({
+      id: 'admin-' + randomUUID(),
+      name: 'Marketplace Administrator',
+      email,
+      phone: '',
+      companyName: 'Global E-Auction',
+      gstin: '',
+      pan: '',
+      city: '',
+      state: '',
+      role: 'admin',
+      status: 'verified',
+      verificationStatus: 'approved',
+      joinedDate: new Date().toISOString().slice(0, 10),
+      emdBalance: 0,
+      showPhonePublicly: false,
+      showEmailPublicly: false,
+      allowWhatsappContact: false,
+      passwordHash: hash,
+      passwordSalt: salt,
+    });
+    adapter.markDirty();
+  });
+}
+
+export async function initDatabase({ hosted = false } = {}): Promise<DbMode> {
   if (ENV.databaseUrl) {
     if (!/^postgres(?:ql)?:\/\//i.test(ENV.databaseUrl)) {
       throw new Error('DATABASE_URL must start with postgresql:// or postgres://.');
     }
     const adapter = new PostgresStore<LocalStoreState>(ENV.databaseUrl);
-    await adapter.initialize(loadLocalStore);
+    if (hosted) {
+      const target = new URL(ENV.databaseUrl);
+      if (target.hostname === 'localhost' || target.hostname.startsWith('127.') || target.hostname === '[::1]') {
+        throw new Error('A hosted PostgreSQL connection is required.');
+      }
+    }
+    await adapter.initialize(hosted ? () => buildInitialSeed(false) : loadLocalStore);
+    if (hosted) await bootstrapHostedAdmin(adapter);
     postgres = adapter;
     dbMode = 'postgresql';
     return dbMode;
