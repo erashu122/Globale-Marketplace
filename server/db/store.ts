@@ -1182,7 +1182,9 @@ export async function initDatabase({ hosted = false } = {}): Promise<DbMode> {
     if (hosted) {
       const target = new URL(ENV.databaseUrl);
       if (target.hostname === 'localhost' || target.hostname.startsWith('127.') || target.hostname === '[::1]') {
-        throw new Error('A hosted PostgreSQL connection is required.');
+        throw Object.assign(new Error('A hosted PostgreSQL connection is required.'), {
+          code: 'LOCAL_DATABASE_URL',
+        });
       }
     }
     await adapter.initialize(hosted ? () => buildInitialSeed(false) : loadLocalStore);

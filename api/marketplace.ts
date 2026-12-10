@@ -36,9 +36,14 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
     const code = (error as NodeJS.ErrnoException)?.code;
     console.error('Marketplace API initialization failed:', code || (error as Error)?.name);
     res.writeHead(503, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
-    const message = code === 'ERR_MODULE_NOT_FOUND' || code === 'MODULE_NOT_FOUND'
-      ? 'The server could not load the marketplace API.'
-      : 'The server could not initialize the marketplace API. Check the Vercel database settings.';
+    let message = 'The server could not initialize the marketplace API. Check the Vercel database settings.';
+    if (code === 'LOCAL_DATABASE_URL') {
+      message = 'DATABASE_URL uses localhost. Set a hosted PostgreSQL connection URL in Vercel and redeploy.';
+    } else if (code === '28P01') {
+      message = 'PostgreSQL rejected the database credentials. Check DATABASE_URL in Vercel and redeploy.';
+    } else if (code === 'ERR_MODULE_NOT_FOUND' || code === 'MODULE_NOT_FOUND') {
+      message = 'The server could not load the marketplace API.';
+    }
     res.end(JSON.stringify({ message }));
     return;
   }
