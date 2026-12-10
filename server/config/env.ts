@@ -11,7 +11,6 @@ export const ENV = {
   databaseUrl: (process.env.DATABASE_URL || '').trim(),
   mongodbUri: (process.env.MONGODB_URI || '').trim(),
   jwtSecret: configuredJwtSecret || ephemeralJwtSecret,
-  hasConfiguredJwtSecret: Boolean(configuredJwtSecret),
   freeMarketplaceLaunch: process.env.FREE_MARKETPLACE_LAUNCH !== 'false',
   allowDemoAuth: !isProd && process.env.ALLOW_DEMO_AUTH !== 'false',
   razorpayKeyId: (process.env.RAZORPAY_KEY_ID || '').trim(),

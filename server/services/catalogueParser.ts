@@ -1,6 +1,5 @@
 import { GoogleGenAI, Type } from '@google/genai';
 import mammoth from 'mammoth';
-import { PDFParse } from 'pdf-parse';
 import * as XLSX from 'xlsx';
 import { INDUSTRIAL_CATEGORIES } from '../../src/data/categories.ts';
 import type { ExtractedCatalogueLot } from '../../src/types/index.ts';
@@ -95,6 +94,7 @@ async function extractDocumentText(
   }
 
   if (ext === '.pdf') {
+    const { PDFParse } = await import('pdf-parse');
     const parser = new PDFParse({ data: buffer });
     try {
       const result = await parser.getText();

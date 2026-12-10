@@ -1,12 +1,15 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { createApiApp } from '../server/app.ts';
-import { ENV } from '../server/config/env.ts';
-import { initDatabase } from '../server/db/store.ts';
+async function initializeApi() {
+  const { createApiApp } = await import('../server/app.ts');
+  const { initDatabase } = await import('../server/db/store.ts');
+  await initDatabase({ hosted: true });
 
-const api = createApiApp();
-api.use((_req, res) => res.status(404).json({ message: 'API route not found.' }));
+  const api = createApiApp();
+  api.use((_req, res) => res.status(404).json({ message: 'API route not found.' }));
+  return api;
+}
 
-let ready: ReturnType<typeof initDatabase> | undefined;
+let ready: ReturnType<typeof initializeApi> | undefined;
 
 function restoreApiPath(req: IncomingMessage): void {
   const url = new URL(req.url || '/', 'http://localhost');
@@ -19,18 +22,24 @@ function restoreApiPath(req: IncomingMessage): void {
 }
 
 export default async function handler(req: IncomingMessage, res: ServerResponse): Promise<void> {
+  let api: Awaited<ReturnType<typeof initializeApi>>;
   try {
-    if (!ENV.databaseUrl || !ENV.hasConfiguredJwtSecret) {
+    if (!process.env.DATABASE_URL?.trim() || !process.env.JWT_SECRET?.trim()) {
       res.writeHead(503, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
       res.end(JSON.stringify({ message: 'The server needs DATABASE_URL and JWT_SECRET.' }));
       return;
     }
-    ready ??= initDatabase({ hosted: true });
-    await ready;
-  } catch {
+    ready ??= initializeApi();
+    api = await ready;
+  } catch (error) {
     ready = undefined;
+    const code = (error as NodeJS.ErrnoException)?.code;
+    console.error('Marketplace API initialization failed:', code || (error as Error)?.name);
     res.writeHead(503, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
-    res.end(JSON.stringify({ message: 'The server could not initialize PostgreSQL. Check the Vercel database settings.' }));
+    const message = code === 'ERR_MODULE_NOT_FOUND' || code === 'MODULE_NOT_FOUND'
+      ? 'The server could not load the marketplace API.'
+      : 'The server could not initialize the marketplace API. Check the Vercel database settings.';
+    res.end(JSON.stringify({ message }));
     return;
   }
 
